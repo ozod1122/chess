@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Telegram Chess</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+:root{
+  --bg: var(--tg-theme-bg-color, #1c1c1e);
+  --text: var(--tg-theme-text-color, #f2f2f7);
+  --hint: var(--tg-theme-hint-color, #8e8e93);
+  --btn: var(--tg-theme-button-color, #2f81f7);
+  --btn-text: var(--tg-theme-button-text-color, #fff);
+  --card: var(--tg-theme-secondary-bg-color, #2c2c2e);
+  --light:#ecd9b0; --dark:#b58863;
+  --sel:rgba(80,160,255,.55); --last:rgba(255,215,0,.35); --check:rgba(255,60,60,.65);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Roboto,Segoe UI,sans-serif;touch-action:manipulation}
+#app{max-width:520px;margin:0 auto;padding:8px 10px 20px}
+h1{font-size:17px;margin:4px 0 8px;text-align:center}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.row>*{flex:1}
+button,select,input,textarea{font:inherit;color:var(--text);background:var(--card);border:1px solid rgba(128,128,128,.3);border-radius:10px;padding:9px 8px;min-width:0}
+button{cursor:pointer}
+button.primary{background:var(--btn);color:var(--btn-text);border:none}
+button:active{opacity:.7}
+.tabs button.active{background:var(--btn);color:var(--btn-text);border:none}
+#status{text-align:center;font-weight:600;min-height:22px;margin:6px 0}
+#wrap{display:flex;gap:6px;align-items:stretch}
+#evalbar{width:14px;border-radius:6px;overflow:hidden;background:#222;position:relative;flex:none}
+#evalfill{position:absolute;left:0;right:0;bottom:0;background:#f5f5f5;height:50%;transition:height .3s}
+#board{flex:1;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:6px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;position:relative}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,48px);line-height:1}
+.sq.l{background:var(--light)} .sq.d{background:var(--dark)}
+.sq.last::before,.sq.sel::before{content:"";position:absolute;inset:0;background:var(--last)}
+.sq.sel::before{background:var(--sel)}
+.sq.chk::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,var(--check),transparent 75%)}
+.sq.dest::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(0,0,0,.25)}
+.sq.dest.cap::after{width:92%;height:92%;background:none;border:4px solid rgba(0,0,0,.28)}
+.pc{position:relative;z-index:1;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.pc.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 1px #000}
+.pc.b{color:#111;text-shadow:0 0 1px rgba(255,255,255,.4)}
+.coord{position:absolute;font-size:9px;opacity:.6;color:#000;z-index:2;pointer-events:none}
+.coord.f{right:2px;bottom:1px} .coord.r{left:2px;top:1px}
+#ghost{position:fixed;pointer-events:none;z-index:50;font-size:52px;transform:translate(-50%,-60%);display:none}
+.card{background:var(--card);border-radius:12px;padding:8px 10px;margin:8px 0;font-size:14px}
+.card h3{margin:0 0 4px;font-size:13px;color:var(--hint);font-weight:600}
+#lines div{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;margin:2px 0;word-break:break-word}
+#moves{max-height:110px;overflow:auto;font-size:13px;line-height:1.7}
+#moves span.n{color:var(--hint);margin-left:6px}
+#moves span.m{padding:1px 4px;border-radius:5px;cursor:pointer}
+#moves span.cur{background:var(--btn);color:var(--btn-text)}
+textarea{width:100%;font-family:ui-monospace,Menlo,monospace;font-size:12px;resize:none}
+#promo{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:60}
+#promo div{background:var(--card);padding:14px;border-radius:14px;display:flex;gap:8px}
+#promo button{font-size:34px;padding:6px 12px}
+.small{font-size:12px;color:var(--hint)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>♟ Telegram Chess</h1>
+
+  <div class="row tabs" id="modeTabs">
+    <button data-mode="free" class="active">Erkin taxta</button>
+    <button data-mode="cpu">Kompyuterga qarshi</button>
+  </div>
+
+  <div class="row hide" id="cpuOpts">
+    <select id="myColor"><option value="w">Oq bilan</option><option value="b">Qora bilan</option><option value="r">Tasodifiy</option></select>
+    <select id="level">
+      <option value="1">Boshlovchi</option>
+      <option value="8" selected>O‘rta</option>
+      <option value="15">Kuchli</option>
+      <option value="20">Maksimal</option>
+    </select>
+    <button class="primary" id="startCpu">Boshlash</button>
+    <label class="small hide" style="flex-basis:100%"><input type="checkbox" id="useLocal" style="width:auto;vertical-align:middle"> Kompyuterimdagi Stockfish’dan foydalanish <span id="localState"></span></label>
+  </div>
+
+  <div id="status">Oq yuradi</div>
+
+  <div id="wrap">
+    <div id="evalbar" title="Baho"><div id="evalfill"></div></div>
+    <div id="board"></div>
+  </div>
+  <div id="ghost"></div>
+
+  <div class="row">
+    <button id="bUndo">↶ Qaytarish</button>
+    <button id="bFlip">⇅ Aylantirish</button>
+    <button id="bNew">Yangi</button>
+  </div>
+  <div class="row">
+    <button id="bBack">◀</button>
+    <button id="bFwd">▶</button>
+    <button id="bAnalyze" class="primary">Tahlil</button>
+  </div>
+
+  <div class="card" id="anCard">
+    <h3>Stockfish tahlili <span id="engState" class="small">(yuklanmoqda…)</span></h3>
+    <div id="evalText">—</div>
+    <div id="lines"></div>
+    <label class="small"><input type="checkbox" id="autoAn" style="width:auto;vertical-align:middle"> Har yurishdan keyin avtomatik tahlil</label>
+  </div>
+
+  <div class="card"><h3>Yurishlar</h3><div id="moves"></div></div>
+
+  <div class="card">
+    <h3>FEN / PGN</h3>
+    <textarea id="fenBox" rows="2"></textarea>
+    <div class="row">
+      <button id="bCopyFen">FEN nusxa</button>
+      <button id="bLoadFen">FEN yuklash</button>
+      <button id="bCopyPgn">PGN nusxa</button>
+    </div>
+    <div class="row">
+      <button id="bLoadPgn">PGN yuklash (textarea’dan)</button>
+    </div>
+    <div class="small" id="fenMsg"></div>
+  </div>
+</div>
+
+<div id="promo"><div id="promoBtns"></div></div>
+
+<script>
+(function(){
+const tg = window.Telegram && Telegram.WebApp;
+if (tg){ try{ tg.ready(); tg.expand(); }catch(e){} }
+
+const GLYPH = {wk:'♚',wq:'♛',wr:'♜',wb:'♝',wn:'♞',wp:'♟',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'};
+const $ = id => document.getElementById(id);
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+let game = new Chess();
+let mode = 'free';           // free | cpu
+let myColor = 'w';           // cpu rejimida odam rangi
+let flipped = false;
+let selected = null;
+let lastMove = null;
+let viewPly = null;          // null = hozirgi pozitsiya; son = tarixni ko'rish
+let cpuThinking = false;
+let skill = 8;
+
+/* ---------- Engine ---------- */
+const eng = { worker:null, ready:false, busy:false, pending:null, job:null };
+
+function initEngine(){
+  const url = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
+  fetch(url).then(r=>r.text()).then(src=>{
+    const blob = new Blob([src], {type:'text/javascript'});
+    eng.worker = new Worker(URL.createObjectURL(blob));
+    eng.worker.onmessage = e => onEngLine(typeof e.data === 'string' ? e.data : '');
+    eng.worker.postMessage('uci');
+  }).catch(()=>{ $('engState').textContent = '(yuklanmadi — internetni tekshiring)'; });
+}
+function onEngLine(line){
+  if (line === 'uciok'){
+    eng.ready = true;
+    $('engState').textContent = '(tayyor)';
+    return;
+  }
+  if (!eng.job) return;
+  if (line.startsWith('info') && line.includes(' pv ')){
+    const m = line.match(/multipv (\d+)/); const idx = m ? +m[1] : 1;
+    const d = line.match(/depth (\d+)/); const sc = line.match(/score (cp|mate) (-?\d+)/);
+    const pv = line.split(' pv ')[1].trim().split(/\s+/);
+    if (sc){
+      eng.job.lines[idx] = { depth: d?+d[1]:0, type:sc[1], val:+sc[2], pv };
+      if (eng.job.onInfo) eng.job.onInfo(eng.job);
+    }
+  } else if (line.startsWith('bestmove')){
+    const job = eng.job; eng.job = null; eng.busy = false;
+    const stale = job.cancelled;
+    if (!stale && job.onDone) job.onDone(line.split(' ')[1], job);
+    if (eng.pending){ const p = eng.pending; eng.pending = null; startJob(p); }
+  }
+}
+function startJob(job){
+  eng.busy = true; eng.job = job; job.lines = {};
+  const w = eng.worker;
+  w.postMessage('setoption name MultiPV value ' + job.multipv);
+  w.postMessage('setoption name Skill Level value ' + job.skill);
+  w.postMessage('position fen ' + job.fen);
+  w.postMessage(job.movetime ? 'go movetime ' + job.movetime : 'go depth ' + job.depth);
+}
+/* Kompyuterga qarshi o'yin uchun sizning serveringiz manzili (https, oxirida / siz).
+   Masalan: 'https://abc-def.trycloudflare.com'. Bo'sh qolsa, ichki engine ishlatiladi. */
+const ENGINE_URL = '';
+const BRIDGE = ENGINE_URL;
+let useLocal = !!ENGINE_URL, localJob = null;
+function engineReady(){ return useLocal || eng.ready; }
+function runLocalJob(job){
+  if (localJob) localJob.cancelled = true;
+  localJob = job; job.lines = {};
+  fetch(BRIDGE + '/go', { method:'POST', headers:{'Content-Type':'text/plain','X-Tg-Init':(tg && tg.initData) || ''},
+    body: JSON.stringify({ fen:job.fen, multipv:job.multipv, skill:job.skill, movetime:job.movetime||0, depth:job.depth||0 }) })
+  .then(r => { if (!r.ok) throw new Error('bad'); return r.json(); })
+  .then(res => {
+    if (job.cancelled) return;
+    localJob = null; job.lines = res.lines || {};
+    if (job.onInfo) job.onInfo(job);
+    if (job.onDone) job.onDone(res.bestmove, job);
+  })
+  .catch(() => {
+    if (job.cancelled) return;
+    localJob = null; job.remote = false;   // server band yoki o'chiq: ichki engine'ga o'tamiz
+    if (eng.ready) runJob(job);
+    else { cpuThinking = false; $('status').textContent = 'Ko‘prik ulanmadi va ichki engine tayyor emas'; }
+  });
+}
+function runJob(job){
+  if (useLocal && job.remote){ runLocalJob(job); return true; }
+  if (!eng.ready) return false;
+  if (eng.busy){
+    if (eng.job) eng.job.cancelled = true;
+    eng.pending = job;
+    eng.worker.postMessage('stop');
+  } else startJob(job);
+  return true;
+}
+function cancelEngine(){
+  if (localJob){ localJob.cancelled = true; localJob = null; }
+  if (eng.worker && eng.busy){ if (eng.job) eng.job.cancelled = true; eng.pending = null; eng.worker.postMessage('stop'); }
+  else eng.pending = null;
+}
+
+/* ---------- Yordamchilar ---------- */
+function curFen(){
+  if (viewPly === null) return game.fen();
+  const g = new Chess();
+  const h = game.history();
+  for (let i=0;i<viewPly;i++) g.move(h[i]);
+  return g.fen();
+}
+function curGame(){ return new Chess(curFen()); }
+function uciToSan(fen, pv, max){
+  const g = new Chess(fen); const out = [];
+  const startNum = parseInt(fen.split(' ')[5],10); let white = fen.split(' ')[1]==='w'; let n = startNum;
+  for (let i=0;i<Math.min(pv.length,max);i++){
+    const u = pv[i];
+    const mv = g.move({from:u.slice(0,2), to:u.slice(2,4), promotion:u[4]});
+    if (!mv) break;
+    out.push((white ? n+'. ' : (i===0 ? n+'… ' : '')) + mv.san);
+    if (!white) n++; white = !white;
+  }
+  return out.join(' ');
+}
+function fmtScore(l, fen){
+  const stm = fen.split(' ')[1];
+  let v = l.val;
+  if (stm === 'b') v = -v;               // oq nuqtai nazaridan
+  if (l.type === 'mate') return (v>0?'+':'-') + 'M' + Math.abs(l.val);
+  const s = (v/100).toFixed(2);
+  return (v>0?'+':'') + s;
+}
+function whiteWinPct(l, fen){
+  let v = l.val; if (fen.split(' ')[1]==='b') v = -v;
+  if (l.type==='mate') return v>0 ? 100 : 0;
+  return 50 + 50*(2/(1+Math.exp(-0.004*v))-1);
+}
+
+/* ---------- Taxta chizish ---------- */
+function render(){
+  const g = curGame();
+  const b = $('board'); b.innerHTML='';
+  const files = 'abcdefgh';
+  const kingSq = g.in_check() ? findKing(g, g.turn()) : null;
+  const sel = (viewPly===null) ? selected : null;
+  let dests = [];
+  if (sel){ dests = g.moves({square:sel, verbose:true}); }
+  for (let r=0;r<8;r++){
+    for (let c=0;c<8;c++){
+      const file = flipped ? 7-c : c;
+      const rank = flipped ? r : 7-r;
+      const sq = files[file] + (rank+1);
+      const el = document.createElement('div');
+      el.className = 'sq ' + ((file+rank)%2===0 ? 'd':'l');
+      el.dataset.sq = sq;
+      if (lastMove && (lastMove.from===sq || lastMove.to===sq) && viewPly===null) el.classList.add('last');
+      if (sel===sq) el.classList.add('sel');
+      if (kingSq===sq) el.classList.add('chk');
+      const d = dests.find(m=>m.to===sq);
+      if (d){ el.classList.add('dest'); if (d.flags.includes('c')||d.flags.includes('e')) el.classList.add('cap'); }
+      const p = g.get(sq);
+      if (p){
+        const s = document.createElement('span');
+        s.className = 'pc ' + p.color; s.textContent = GLYPH[p.color+p.type]; el.appendChild(s);
+      }
+      if (c===0){ const t=document.createElement('span'); t.className='coord r'; t.textContent=rank+1; el.appendChild(t); }
+      if (r===7){ const t=document.createElement('span'); t.className='coord f'; t.textContent=files[file]; el.appendChild(t); }
+      b.appendChild(el);
+    }
+  }
+  renderStatus(g);
+  renderMoves();
+  $('fenBox').value = g.fen();
+}
+function findKing(g, color){
+  const files='abcdefgh';
+  for (let f=0;f<8;f++) for (let r=1;r<=8;r++){
+    const p = g.get(files[f]+r); if (p && p.type==='k' && p.color===color) return files[f]+r;
+  }
+}
+function renderStatus(g){
+  let t;
+  if (viewPly!==null) t = 'Tarixni ko‘rish (' + viewPly + '-yurish)';
+  else if (g.in_checkmate()) t = 'Mat! ' + (g.turn()==='w' ? 'Qora' : 'Oq') + ' g‘olib';
+  else if (g.in_stalemate()) t = 'Pat — durang';
+  else if (g.insufficient_material()) t = 'Material yetarli emas — durang';
+  else if (g.in_threefold_repetition()) t = 'Uch marta takrorlanish — durang';
+  else if (g.in_draw()) t = '50 yurish qoidasi — durang';
+  else {
+    t = (g.turn()==='w' ? 'Oq' : 'Qora') + ' yuradi' + (g.in_check() ? ' — SHAX!' : '');
+    if (mode==='cpu' && cpuThinking) t = 'Kompyuter o‘ylayapti…';
+  }
+  $('status').textContent = t;
+}
+function renderMoves(){
+  const h = game.history(); const box = $('moves'); box.innerHTML='';
+  if (!h.length){ box.innerHTML='<span class="small">Hali yurish yo‘q</span>'; return; }
+  const shown = viewPly===null ? h.length : viewPly;
+  h.forEach((san,i)=>{
+    if (i%2===0){ const n=document.createElement('span'); n.className='n'; n.textContent=(i/2+1)+'.'; box.appendChild(n); }
+    const s=document.createElement('span'); s.className='m'+(i+1===shown?' cur':''); s.textContent=san;
+    s.onclick=()=>{ viewPly = (i+1===h.length) ? null : i+1; selected=null; render(); analyzeIfAuto(); };
+    box.appendChild(s);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- Yurish mantig'i ---------- */
+function canMoveFrom(sq){
+  if (viewPly!==null) return false;
+  if (game.game_over()) return false;
+  const p = game.get(sq); if (!p) return false;
+  if (p.color !== game.turn()) return false;
+  if (mode==='cpu' && (p.color !== myColor || cpuThinking)) return false;
+  return true;
+}
+function tryMove(from, to){
+  const moves = game.moves({square:from, verbose:true}).filter(m=>m.to===to);
+  if (!moves.length) return false;
+  if (moves[0].promotion){
+    askPromotion(moves[0].color, pr => doMove(from,to,pr));
+    return true;
+  }
+  doMove(from,to); return true;
+}
+function doMove(from,to,promotion){
+  const mv = game.move({from,to,promotion});
+  if (!mv) return;
+  lastMove = {from:mv.from,to:mv.to}; selected=null; viewPly=null;
+  clearAnalysis();
+  render();
+  haptic();
+  if (mode==='cpu' && !game.game_over()) cpuMove();
+  else analyzeIfAuto();
+}
+function askPromotion(color, cb){
+  const box = $('promoBtns'); box.innerHTML='';
+  ['q','r','b','n'].forEach(t=>{
+    const b=document.createElement('button'); b.textContent=GLYPH['w'+t];
+    b.style.color = color==='w' ? '#fff' : '#111'; b.style.textShadow = color==='w' ? '0 0 2px #000' : 'none';
+    b.onclick=()=>{ $('promo').style.display='none'; cb(t); };
+    box.appendChild(b);
+  });
+  $('promo').style.display='flex';
+}
+function haptic(){ try{ tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light'); }catch(e){} }
+
+/* ---------- Kompyuter ---------- */
+function cpuMove(){
+  if (!engineReady()){ $('status').textContent='Engine hali yuklanmadi…'; setTimeout(()=>{ if(mode==='cpu' && game.turn()!==myColor) cpuMove(); }, 800); return; }
+  cpuThinking = true; renderStatus(game);
+  const fen = game.fen();
+  runJob({ fen, multipv:1, skill, remote:true, movetime: 300 + skill*60, onDone:(best)=>{
+    cpuThinking = false;
+    if (!best || best==='(none)'){ render(); return; }
+    if (game.fen()!==fen) return;
+    const mv = game.move({from:best.slice(0,2), to:best.slice(2,4), promotion:best[4]});
+    if (mv) lastMove = {from:mv.from,to:mv.to};
+    render(); haptic();
+  }});
+}
+
+/* ---------- Tahlil ---------- */
+function clearAnalysis(){ cancelEngine(); $('evalText').textContent='—'; $('lines').innerHTML=''; $('evalfill').style.height='50%'; }
+function analyzeIfAuto(){ if ($('autoAn').checked && mode==='free') analyze(); }
+function analyze(){
+  if (!eng.ready){ $('evalText').textContent='Engine yuklanmoqda…'; return; }
+  const fen = curFen();
+  const g = new Chess(fen);
+  if (g.game_over()){ $('evalText').textContent='O‘yin tugagan'; $('lines').innerHTML=''; return; }
+  $('evalText').textContent='Tahlil qilinmoqda…';
+  runJob({ fen, multipv:3, skill:20, depth:14,
+    onInfo:j=>showLines(j), onDone:(best,j)=>{ showLines(j); } });
+}
+function showLines(j){
+  const box = $('lines'); box.innerHTML='';
+  const idxs = Object.keys(j.lines).sort((a,b)=>a-b);
+  idxs.forEach(i=>{
+    const l = j.lines[i];
+    const d = document.createElement('div');
+    d.textContent = fmtScore(l,j.fen).padEnd(6,' ') + ' ' + uciToSan(j.fen,l.pv,6);
+    box.appendChild(d);
+  });
+  const top = j.lines[1];
+  if (top){
+    $('evalText').textContent = 'Baho: ' + fmtScore(top,j.fen) + '  (chuqurlik ' + top.depth + ')  Eng yaxshi: ' + uciToSan(j.fen, top.pv, 1).replace(/^\d+\.+\s?…?\s?/,'');
+    $('evalfill').style.height = whiteWinPct(top,j.fen) + '%';
+  }
+}
+
+/* ---------- Kiritish (bosish / sudrash) ---------- */
+const board = $('board'), ghost = $('ghost');
+let drag = null;
+function sqFromPoint(x,y){
+  const el = document.elementFromPoint(x,y);
+  const s = el && el.closest && el.closest('.sq');
+  return s ? s.dataset.sq : null;
+}
+board.addEventListener('pointerdown', e=>{
+  const sq = sqFromPoint(e.clientX,e.clientY); if (!sq) return;
+  if (selected && selected!==sq){
+    if (tryMove(selected, sq)) return;
+  }
+  if (canMoveFrom(sq)){
+    selected = sq; render();
+    const p = game.get(sq);
+    drag = {from:sq, moved:false, sx:e.clientX, sy:e.clientY, p};
+    ghost.textContent = GLYPH[p.color+p.type];
+    ghost.style.color = p.color==='w' ? '#fff' : '#111';
+    ghost.style.textShadow = p.color==='w' ? '0 0 2px #000,0 0 2px #000' : 'none';
+  } else { selected = null; render(); }
+});
+window.addEventListener('pointermove', e=>{
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX-drag.sx, e.clientY-drag.sy) > 8){ drag.moved = true; ghost.style.display='block'; }
+  if (drag.moved){ ghost.style.left=e.clientX+'px'; ghost.style.top=e.clientY+'px'; }
+});
+window.addEventListener('pointerup', e=>{
+  if (!drag) return;
+  const d = drag; drag = null; ghost.style.display='none';
+  if (d.moved){
+    const to = sqFromPoint(e.clientX,e.clientY);
+    if (to && to!==d.from){ if (!tryMove(d.from,to)){ selected=null; render(); } }
+    else { render(); }
+  }
+});
+window.addEventListener('pointercancel', ()=>{ drag=null; ghost.style.display='none'; });
+
+/* ---------- Tugmalar ---------- */
+function newGame(fen){
+  cancelEngine(); cpuThinking=false;
+  game = new Chess(fen || undefined); lastMove=null; selected=null; viewPly=null;
+  clearAnalysis(); render();
+}
+$('bNew').onclick = ()=>{ newGame(); if (mode==='cpu') startCpu(); };
+$('bFlip').onclick = ()=>{ flipped=!flipped; render(); };
+$('bUndo').onclick = ()=>{
+  if (viewPly!==null) return;
+  cancelEngine(); cpuThinking=false;
+  if (mode==='cpu'){
+    game.undo(); if (game.turn()!==myColor) game.undo();
+  } else game.undo();
+  const h = game.history({verbose:true}); const l = h[h.length-1];
+  lastMove = l ? {from:l.from,to:l.to} : null; selected=null;
+  clearAnalysis(); render(); analyzeIfAuto();
+  if (mode==='cpu' && game.turn()!==myColor && !game.game_over()) cpuMove();
+};
+$('bBack').onclick = ()=>{
+  const n = game.history().length; if (!n) return;
+  viewPly = viewPly===null ? n-1 : Math.max(0, viewPly-1);
+  selected=null; render(); analyzeIfAuto();
+};
+$('bFwd').onclick = ()=>{
+  if (viewPly===null) return;
+  const n = game.history().length; viewPly++;
+  if (viewPly>=n) viewPly=null;
+  selected=null; render(); analyzeIfAuto();
+};
+$('bAnalyze').onclick = analyze;
+$('autoAn').onchange = ()=>{ if ($('autoAn').checked) analyze(); };
+
+$('bCopyFen').onclick = ()=>copy($('fenBox').value, 'FEN nusxalandi');
+$('bCopyPgn').onclick = ()=>copy(game.pgn() || '(bo‘sh)', 'PGN nusxalandi');
+$('bLoadFen').onclick = ()=>{
+  const f = $('fenBox').value.trim();
+  const v = game.validate_fen ? Chess.prototype.validate_fen ? null : null : null;
+  const t = new Chess();
+  if (t.load(f)){ newGame(f); msg('FEN yuklandi'); } else msg('FEN noto‘g‘ri');
+};
+$('bLoadPgn').onclick = ()=>{
+  const t = new Chess();
+  if (t.load_pgn($('fenBox').value.trim())){
+    game = t; lastMove=null; selected=null; viewPly=null; clearAnalysis();
+    const h = game.history({verbose:true}); const l=h[h.length-1]; if(l) lastMove={from:l.from,to:l.to};
+    render(); msg('PGN yuklandi');
+  } else msg('PGN noto‘g‘ri');
+};
+function msg(t){ $('fenMsg').textContent=t; setTimeout(()=>{ $('fenMsg').textContent=''; },2500); }
+function copy(text, ok){
+  const done = ()=>msg(ok);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+  else fallback();
+  function fallback(){ const ta=$('fenBox'); const old=ta.value; ta.value=text; ta.select(); try{document.execCommand('copy');done();}catch(e){msg('Nusxalab bo‘lmadi');} ta.value=old; }
+}
+
+/* ---------- Rejimlar ---------- */
+document.querySelectorAll('#modeTabs button').forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll('#modeTabs button').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active'); mode = b.dataset.mode;
+    $('cpuOpts').classList.toggle('hide', mode!=='cpu');
+    $('bUndo').textContent = '↶ Qaytarish';
+    if (mode==='free'){ newGame(); }
+    else { startCpu(); }
+  };
+});
+$('startCpu').onclick = startCpu;
+$('useLocal').onchange = ()=>{
+  const st = $('localState');
+  if (!$('useLocal').checked){ useLocal = false; st.textContent = ''; return; }
+  st.textContent = '(tekshirilmoqda…)';
+  fetch(BRIDGE + '/ping').then(r=>r.json()).then(j=>{
+    useLocal = true; st.textContent = '(ulandi: ' + j.engine + ')';
+  }).catch(()=>{
+    useLocal = false; $('useLocal').checked = false;
+    st.textContent = '(ko‘prik topilmadi — bridge.py ishga tushirilganmi?)';
+  });
+};
+function startCpu(){
+  let c = $('myColor').value; if (c==='r') c = Math.random()<.5 ? 'w':'b';
+  myColor = c; skill = +$('level').value; flipped = (c==='b');
+  newGame();
+  $('autoAn').checked = false;
+  if (myColor==='b') cpuMove();
+}
+
+initEngine();
+render();
+})();
+</script>
+</body>
+</html>
